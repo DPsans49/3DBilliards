@@ -2,6 +2,8 @@
 
 基于 Unity 的 三维台球游戏（计算机图形学大实验用）。场景与球桌在运行时生成，支持双人本地轮流、简化中八规则、击球点加塞、回放和昼夜变化。
 
+**当前版本：v1.0.1**
+
 ## 运行环境
 
 - Unity 6000.0.22f1，内置渲染管线（Built-in Render Pipeline）
@@ -63,7 +65,7 @@ Assets/
 │  ├─ MatchController.cs       分组、犯规、轮换、胜负
 │  ├─ CueController.cs         瞄准、蓄力、球杆、自由球
 │  ├─ CameraRig.cs             跟拍、观察模式、回放相机
-│  ├─ HudUI.cs                 力度条、击球点面板、提示
+│  ├─ HudUI.cs                 分组球带、力度条、击球点面板、提示
 │  ├─ MainMenuUI.cs            主菜单、设置、教程、暂停
 │  ├─ ReplaySystem.cs          逐帧记录与回放
 │  ├─ TimeOfDay.cs             昼夜、太阳/月亮、路灯与环境光
@@ -97,7 +99,7 @@ Assets/
 - **台球物理**：不使用 Unity 的 Rigidbody / Collider。`BallMotion` 在 FixedUpdate 里自行积分速度、摩擦和自旋，并处理库边与袋口；`BilliardPhysics` 以执行顺序 50 统一求解球-球碰撞（位置修正 + 动量守恒）。
 - **击球**：`CueController` 把蓄力映射为初速度，把击球点偏移映射为角速度，实现高低杆和左右塞。
 - **昼夜**：`TimeOfDay` 用关键帧调色板驱动太阳、天空、海面与环境光；夜里点亮 11 盏点光源，阴影关闭以控制开销。
-- **输入与 UI**：使用新 Input System；场景里没有 EventSystem，由 `MainMenuUI` 运行时创建；所有 UI 由代码构建，中文字体优先用 `MiSans-Bold.ttf`，缺失时回退系统雅黑。
+- **输入与 UI**：使用新 Input System；场景里没有 EventSystem，由 `MainMenuUI` 运行时创建；所有 UI 由代码构建，中文字体优先用 `MiSans-Bold.ttf`，缺失时回退系统雅黑；HUD 顶部一行分组球带显示双方剩余组球，文字带黑描边。
 
 ## 第三方资源与授权
 
@@ -106,3 +108,27 @@ Assets/
 - **Unity 内置资源**：primitive 网格、`Standard` / `Sprites/Default` shader 等，遵循 Unity 许可。
 
 除上述内容外，场景网格、纹理和 shader 均为项目内生成或编写。
+
+## 更新日志
+
+### v1.0.1
+
+**新增**
+
+- HUD 顶部居中一行分组球带：左右两侧分别显示玩家 1 / 玩家 2 的剩余组球，当前玩家一侧高亮。
+- 8 号球在本组清完后显示在靠玩家名的一侧；未分组时球带隐藏。
+- 球带号码改用 `Assets/Resources/images/Balls/BallNumbers-1.png` 图集，和 3D 球共用同一套号码；花色球为白底 + 中间彩色横带。
+- HUD 与主菜单的浅色文字统一加黑色描边。
+- 新增 `TableBuilder.BallNumberCell()`，3D 球与 HUD 共用 4×4 号码格映射。
+
+**调整**
+
+- HUD 的比赛事件与操作提示合并到球带下方一行显示；分组前会临时提示当前击球玩家。
+- 移除左上角玩家/消息文本，轮到谁和分组信息改由球带展示。
+- `R` 重开改为原地复位：只恢复 16 颗球和比赛/球杆/回放状态，不再重载场景，避免程序化场景重建造成的卡顿。
+- 进入回放时清空上一局的比赛事件 hint，只显示回放操作提示。
+
+**修复**
+
+- 修复回放中按 Esc 退出后，再按 Esc 无法打开暂停菜单的问题。
+- 修复 `R` 重开后主菜单/暂停 UI 丢失、Esc 无响应的问题。

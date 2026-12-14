@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.SceneManagement;
 
 // 回放: 只记录状态, 不重跑物理
 [DefaultExecutionOrder(90)]
@@ -15,6 +14,7 @@ public class ReplaySystem : MonoBehaviour
     [Header("回放")]
     public bool replaying;
     public float playSpeed = 1f;
+    [System.NonSerialized] public int escapeFrame = -1; // 本帧 Esc 已被回放用来退出, 供 MainMenuUI 跳过暂停
 
     struct Frame
     {
@@ -145,6 +145,7 @@ public class ReplaySystem : MonoBehaviour
         if (replaying && kb.escapeKey.wasPressedThisFrame)
         {
             ToggleReplay();
+            escapeFrame = Time.frameCount;
             return;
         }
 
@@ -160,7 +161,7 @@ public class ReplaySystem : MonoBehaviour
 
         if (kb.rKey.wasPressedThisFrame)
         {
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            if (_match != null) _match.RestartGame();
             return;
         }
 
@@ -203,6 +204,40 @@ public class ReplaySystem : MonoBehaviour
         }
     }
 
+    // R 重开: 丢掉本局录像和回放状态, 不恢复旧局面
+    public void ResetForNewGame()
+    {
+        replaying = false;
+        escapeFrame = -1;
+        _playTime = 0f;
+        _sampleTimer = 0f;
+        _actionTime = 0f;
+        _frames.Clear();
+        _hasLast = false;
+
+        _bakPos = null;
+        _bakRot = null;
+        _bakVel = null;
+        _bakAng = null;
+        _bakPotted = null;
+
+        if (_rig != null)
+        {
+            _rig.replayMode = false;
+            _rig.observeMode = false;
+            _rig.ResetForNewGame();
+        }
+
+        SetGameplay(true);
+
+        if (_hud != null)
+        {
+            _hud.ShowHitPanel(false);
+            _hud.SetHint("");
+            if (_hud.gameOverPanel != null) _hud.gameOverPanel.SetActive(false);
+        }
+    }
+
     void ToggleReplay()
     {
         if (!replaying && _frames.Count < 2) return;
@@ -219,6 +254,7 @@ public class ReplaySystem : MonoBehaviour
         {
             RestoreState();
             SetGameplay(true);
+            Time.timeScale = 1f; // 退出回放后回到可操作的比赛结束状态
         }
 
         if (_rig != null)
@@ -233,7 +269,10 @@ public class ReplaySystem : MonoBehaviour
             _hud.ShowHitPanel(false); // 回放里也收掉击球点面板
 
             if (replaying)
+            {
+                _hud.SetEventText(""); // 回放里只显示回放操作提示, 不带比赛事件
                 _hud.SetHint("回放中: 右键转头, WASD 移动, 空格/Ctrl 升降, P 或 Esc 退出, R 重开");
+            }
             else
                 _hud.SetHint("");
 

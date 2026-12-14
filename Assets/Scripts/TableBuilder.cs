@@ -108,6 +108,22 @@ public class TableBuilder : MonoBehaviour
         new Color(0.45f, 0.80f, 0.50f), // 14
         new Color(0.80f, 0.40f, 0.45f), // 15
     };
+
+    // 供 UI 读取球号对应的颜色 (只读, 不改球桌逻辑)
+    public static Color BallColor(int number)
+    {
+        return BallColors[Mathf.Clamp(number, 0, BallColors.Length - 1)];
+    }
+
+    // 号码图集是 4x4: 返回该球号格子的左下角 UV 和大小 (3D 球和 HUD 共用)
+    public static Vector4 BallNumberCell(int number)
+    {
+        int idx = Mathf.Clamp(number - 1, 0, 15);
+        int col = idx % 4;
+        int row = idx / 4;
+        return new Vector4(col * 0.25f, (3 - row) * 0.25f, 0.25f, 0.25f);
+    }
+
     // 球的 shader
     Shader _ballShader;
     // 球的号码
@@ -274,15 +290,8 @@ public class TableBuilder : MonoBehaviour
         // 多搞了个16号球(
         if (number >= 1 && number <= 16 && _numberAtlas != null)
         {
-            int idx = number - 1;
-            int col = idx % 4; // 行列
-            int row = idx / 4;
-
             m.SetTexture("_NumberTex", _numberAtlas);
-            m.SetVector("_NumberCell", new Vector4(
-                col * 0.25f,
-                (3 - row) * 0.25f, // 图片从上往下, UV 从下往上, 要翻过来
-                0.25f, 0.25f));
+            m.SetVector("_NumberCell", BallNumberCell(number));
             m.SetFloat("_NumberStrength", 1f);
         }
         else // 白球

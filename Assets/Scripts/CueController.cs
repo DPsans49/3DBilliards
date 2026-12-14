@@ -474,6 +474,29 @@ public class CueController : MonoBehaviour
         if (_handBall != null) _handBall.SetActive(false);
     }
 
+    // R 重开: 清掉蓄力/自由球/击球点, 朝回开球方向
+    public void ResetForNewGame()
+    {
+        CancelInteraction();
+        ballInHand = false;
+        _yaw = 0f;
+
+        if (_cue != null)
+        {
+            _cue.isPotted = false;
+            _cue.velocity = Vector2.zero;
+            _cue.angularVelocity = Vector3.zero;
+            var r = _cue.GetComponent<Renderer>();
+            if (r != null) r.enabled = true;
+        }
+
+        if (_hud != null) _hud.ShowHitPanel(false);
+
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        enabled = true;
+    }
+
     // 收杆
     void OnDisable()
     {

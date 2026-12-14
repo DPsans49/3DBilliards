@@ -86,7 +86,6 @@ public class MainMenuUI : MonoBehaviour
     Toggle _rememberToggle;
 
     bool _settingsFromPause;
-    bool _wasReplayActive;
     bool _remember = true;
     bool _dirty;
 
@@ -150,17 +149,12 @@ public class MainMenuUI : MonoBehaviour
         var kb = Keyboard.current;
         if (kb == null) return;
 
-        // 回放中 Esc 是“退出回放”, 归 ReplaySystem 管; 这里先避开.
-        // ReplaySystem 的执行顺序是 90, 比本脚本的 200 早, 所以退出回放那一帧
-        // 它已经把 replaying 置回 false 了, 需要靠上一帧的状态避免误开暂停菜单.
-        bool replayActive = _replay != null && _replay.replaying;
-        if (_wasReplayActive && !replayActive)
+        // 回放中 Esc 归 ReplaySystem 管; 它退出回放的那一帧也不要再开暂停
+        if (_replay != null)
         {
-            _wasReplayActive = false;
-            return;
+            if (_replay.isActiveAndEnabled && _replay.replaying) return;
+            if (_replay.escapeFrame == Time.frameCount) return;
         }
-        _wasReplayActive = replayActive;
-        if (replayActive) return;
 
         if (!kb.escapeKey.wasPressedThisFrame) return;
 
@@ -184,7 +178,7 @@ public class MainMenuUI : MonoBehaviour
 
         if (_menuRoot != null && _menuRoot.activeSelf) return;
 
-        if (Time.timeScale > 0f && _pauseRoot != null) OpenPauseMenu();
+        if (_pauseRoot != null) OpenPauseMenu();
     }
 
     // 新 Input System 下 uGUI 必须用 InputSystemUIInputModule, 场景里没有 EventSystem 就自己建一个
@@ -1177,6 +1171,17 @@ public class MainMenuUI : MonoBehaviour
         text.horizontalOverflow = HorizontalWrapMode.Wrap;
         text.verticalOverflow = VerticalWrapMode.Overflow;
         text.raycastTarget = false;
+
+        // 浅色文字统一加黑描边; 深色按钮文字不加, 否则会糊
+        if (color.grayscale > 0.5f)
+        {
+            var outline = go.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            float d = Mathf.Clamp(size * 0.04f, 1f, 2.5f);
+            outline.effectDistance = new Vector2(d, -d);
+            outline.useGraphicAlpha = true;
+        }
+
         return text;
     }
 

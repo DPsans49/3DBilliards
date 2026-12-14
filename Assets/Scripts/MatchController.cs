@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
-using UnityEngine.SceneManagement;
 // 比赛规则
 
 // 排在所有物理之后
@@ -16,6 +15,13 @@ public class MatchController : MonoBehaviour
 
     BallMotion _cue; // 白球
     BallMotion[] _all; // 所有的球
+
+    struct BallHome
+    {
+        public Vector3 position;
+        public Quaternion rotation;
+    }
+    BallHome[] _home; // 开局球位, R 重开时原地还原
 
     bool _wasMoving; // 上一帧有没有球在动
     bool _shotActive; // 这一杆是否已经开始、还没结算
@@ -57,6 +63,14 @@ public class MatchController : MonoBehaviour
         }
 
         _hud = GetComponent<HudUI>();
+
+        // 记住开局球位, R 重开时直接复位, 不重载场景
+        _home = new BallHome[_all.Length];
+        for (int i = 0; i < _all.Length; i++)
+        {
+            _home[i].position = _all[i].transform.position;
+            _home[i].rotation = _all[i].transform.rotation;
+        }
 
         _firstHit = null;
         _railAfterContact = false;
@@ -108,9 +122,9 @@ public class MatchController : MonoBehaviour
         // 更新UI
         RefreshHud();
 
-        // 重开
+        // 重开: 原地复位, 不重载场景
         if (gameOver && Keyboard.current != null && Keyboard.current.rKey.wasPressedThisFrame)
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            RestartGame();
     }
 
     // 有没有球在动
@@ -323,17 +337,70 @@ public class MatchController : MonoBehaviour
         if (cc != null) cc.StartBallInHand();
     }
 
+    // R 重开: 不重载场景, 只把球和比赛状态复位
+    public void RestartGame()
+    {
+        currentPlayer = 1;
+        lastEvent = "开球";
+        groupsAssigned = false;
+        player1Group = -1;
+        gameOver = false;
+        onEight = false;
+
+        _firstHit = null;
+        _railAfterContact = false;
+        _railBalls.Clear();
+        _breakDone = false;
+        _wasMoving = false;
+        _shotActive = false;
+        _potted.Clear();
+        _pottedAtStart.Clear();
+        _pottedOrder.Clear();
+
+        // 球回到开局位置, 清速度/落袋/隐藏状态
+        for (int i = 0; i < _all.Length; i++)
+        {
+            var b = _all[i];
+            b.transform.SetPositionAndRotation(_home[i].position, _home[i].rotation);
+            b.velocity = Vector2.zero;
+            b.angularVelocity = Vector3.zero;
+            b.isPotted = false;
+            b.enabled = true;
+
+            var r = b.GetComponent<Renderer>();
+            if (r != null) r.enabled = true;
+        }
+
+        Time.timeScale = 1f;
+
+        // 退出回放/清空录像, 重新打开物理和球杆
+        var replay = GetComponent<ReplaySystem>();
+        if (replay != null) replay.ResetForNewGame();
+
+        var cue = GetComponent<CueController>();
+        if (cue != null) cue.ResetForNewGame();
+
+        if (_hud != null)
+        {
+            _hud.SetHint("");
+            _hud.ShowHitPanel(false);
+            if (_hud.gameOverPanel != null) _hud.gameOverPanel.SetActive(false);
+        }
+
+        enabled = true;
+        RefreshHud();
+    }
+
     // 更新UI
     void RefreshHud()
     {
         if (_hud == null) return;
 
-        _hud.playerText.text = "玩家 " + currentPlayer;
-
-        string groupLine = groupsAssigned
-            ? "玩家1 " + GroupName(player1Group) + "    玩家2 " + GroupName(1 - player1Group)
-            : "局面开放(未分组)";
-
-        _hud.messageText.text = groupLine + "\n" + lastEvent;
+        // 当前轮到谁由球带高亮提示; 这里只把比赛事件送到 hint
+        // 分组前球带还没出现, 在 hint 里补一句轮到谁
+        string ev = groupsAssigned
+            ? lastEvent
+            : "玩家 " + currentPlayer + " 击球    局面开放(未分组)    " + lastEvent;
+        _hud.SetEventText(ev);
     }
 }

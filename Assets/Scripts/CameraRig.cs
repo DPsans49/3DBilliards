@@ -192,6 +192,16 @@ public class CameraRig : MonoBehaviour
         return false;
     }
 
+    // R 重开: 退出观察/回放, 回到跟随球杆
+    public void ResetForNewGame()
+    {
+        observeMode = false;
+        replayMode = false;
+        _wasMoving = false;
+        _shotDir = new Vector2(1f, 0f);
+        _vel = Vector3.zero;
+    }
+
     // 自由视角初始化
     public void InitFree()
     {
