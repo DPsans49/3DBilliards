@@ -42,18 +42,13 @@ public class CameraRig : MonoBehaviour
     void Start()
     {
         _cueCtl = FindFirstObjectByType<CueController>();
-        _all = FindObjectsByType<BallMotion>(FindObjectsSortMode.None);
+        _all = BallMotion.FindAll();
         _cam = GetComponent<Camera>(); // 当前相机
 
         // 海面要铺到远处，远裁剪面必须够
         _cam.farClipPlane = Mathf.Max(_cam.farClipPlane, 3000f);
 
-        foreach (var b in _all)
-            if (b.name == "Ball_00")
-            {
-                _cue = b;
-                break;
-            }
+        _cue = BallMotion.FindCue(_all);
     }
 
     void Update()
@@ -184,12 +179,7 @@ public class CameraRig : MonoBehaviour
     // 有没有球在动
     bool AnyBallMoving()
     {
-        foreach (var b in _all)
-        {
-            if (b.isPotted) continue;
-            if (b.velocity.sqrMagnitude > 1e-4f) return true;
-        }
-        return false;
+        return BallMotion.AnyMoving(_all);
     }
 
     // R 重开: 退出观察/回放, 回到跟随球杆

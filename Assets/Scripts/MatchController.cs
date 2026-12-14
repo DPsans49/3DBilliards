@@ -40,6 +40,7 @@ public class MatchController : MonoBehaviour
 
     public bool gameOver; // 游戏结束
     public bool onEight; // 当前玩家可以打黑 8
+    public bool BreakDone => _breakDone; // 开球杆是否已过 (只读, 给 AI 判断开球用)
     BallMotion _firstHit; // 白球先碰到的球
     bool _railAfterContact; // 首次碰撞后有没有球碰库
     readonly HashSet<BallMotion> _railBalls = new HashSet<BallMotion>(); // 这一杆碰过库的球
@@ -49,18 +50,31 @@ public class MatchController : MonoBehaviour
     // UI
     HudUI _hud;
 
+    // 人机模式
+    BilliardAI _ai;
+
+    public bool AiMode => _ai != null && _ai.IsAiMode;
+    public BallMotion[] Balls => _all;
+    public BallMotion CueBall => _cue;
+
+    // 当前玩家显示名: 人机模式叫"玩家"和"台球bot", 本地双人保持玩家 1/2
+    public string PlayerName(int player)
+    {
+        if (AiMode) return player == 1 ? "玩家" : "台球bot";
+        return "玩家 " + player;
+    }
+
+    // 这颗球能不能作为当前玩家的目标球 (AI 选球也走这里, 不另写一套分组规则)
+    public bool IsLegalTarget(BallMotion b)
+    {
+        if (b == null || b == _cue || b.isPotted) return false;
+        return IsLegalNumber(b.number);
+    }
+
     void Start()
     {
-        _all = FindObjectsByType<BallMotion>(FindObjectsSortMode.None); // 所有的球
-        // 遍历找白球
-        foreach (var b in _all)
-        {
-            if (b.name == "Ball_00")
-            {
-                _cue = b;
-                break;
-            }
-        }
+        _all = BallMotion.FindAll(); // 所有的球
+        _cue = BallMotion.FindCue(_all); // 白球
 
         _hud = GetComponent<HudUI>();
 
@@ -84,6 +98,13 @@ public class MatchController : MonoBehaviour
             b.RailHit += OnRailHit;
             b.Potted += OnBallPotted;
         }
+
+        // 电脑对手: 运行时挂到同一个物体上, 不改场景文件;
+        // 是否真正启用由 MainMenuUI 按模式决定
+        if (GetComponent<BilliardAI>() == null)
+            gameObject.AddComponent<BilliardAI>();
+
+        _ai = GetComponent<BilliardAI>();
     }
 
     void Update()
@@ -130,12 +151,7 @@ public class MatchController : MonoBehaviour
     // 有没有球在动
     bool AnyBallMoving()
     {
-        foreach (var b in _all)
-        {
-            if (b.isPotted) continue;
-            if (b.velocity.sqrMagnitude > 1e-4f) return true;
-        }
-        return false;
+        return BallMotion.AnyMoving(_all);
     }
 
     void ResolveShot()
@@ -190,11 +206,14 @@ public class MatchController : MonoBehaviour
             gameOver = true;
 
             if (win)
-                lastEvent = "玩家 " + currentPlayer + " 合法打进 8 号, 获胜";
+            {
+                lastEvent = "恭喜" + PlayerName(currentPlayer) + "获胜";
+            }
             else
             {
-                lastEvent = "玩家 " + currentPlayer + " 违规打进 8 号, 对手获胜";
-                currentPlayer = 3 - currentPlayer;
+                int winner = 3 - currentPlayer;
+                lastEvent = "恭喜" + PlayerName(winner) + "获胜";
+                currentPlayer = winner;
             }
 
             if (_hud != null)
@@ -206,7 +225,7 @@ public class MatchController : MonoBehaviour
 
         if (foul)
         {
-            lastEvent = "犯规: " + reason + ", 对手获得自由球";
+            lastEvent = "犯规: " + reason + ", " + PlayerName(3 - currentPlayer) + "获得自由球";
             // RespawnCue();
             GiveBallInHand();
             currentPlayer = 3 - currentPlayer;
@@ -224,7 +243,7 @@ public class MatchController : MonoBehaviour
             }
             if (_railBalls.Count < 4)
             {
-                lastEvent = "犯规: 开球不足四球碰库, 对手获得自由球";
+                lastEvent = "犯规: 开球不足四球碰库, " + PlayerName(3 - currentPlayer) + "获得自由球";
                 GiveBallInHand();
                 currentPlayer = 3 - currentPlayer;
                 return;
@@ -250,8 +269,8 @@ public class MatchController : MonoBehaviour
             {
                 player1Group = currentPlayer == 1 ? GroupOf(first) : 1 - GroupOf(first);
                 groupsAssigned = true;
-                lastEvent = "分组确定: 玩家1 " + GroupName(player1Group)
-                          + ", 玩家2 " + GroupName(1 - player1Group);
+                lastEvent = "分组确定: " + PlayerName(1) + " " + GroupName(player1Group)
+                          + ", " + PlayerName(2) + " " + GroupName(1 - player1Group);
                 return;
             }
         }
@@ -267,7 +286,7 @@ public class MatchController : MonoBehaviour
                 lastEvent = "打进自己的球, 继续";
                 return;
             }
-            lastEvent = "打进对方的球, 对手获得自由球";
+            lastEvent = "打进对方的球, " + PlayerName(3 - currentPlayer) + "获得自由球";
             GiveBallInHand();
             currentPlayer = 3 - currentPlayer;
             return;
@@ -320,9 +339,16 @@ public class MatchController : MonoBehaviour
     // 第一杆合法
     bool IsLegalFirstHit(BallMotion b)
     {
-        if (b.number == 8) return CanShootEight();
-        if (!groupsAssigned) return true;
-        return GroupOf(b.number) == MyGroup();
+        return IsLegalNumber(b.number);
+    }
+
+    // 号码是否合法; 进球判定和 AI 选球共用
+    bool IsLegalNumber(int number)
+    {
+        if (number < 1 || number > 15) return false;
+        if (number == 8) return CanShootEight();
+        if (!groupsAssigned || player1Group < 0) return true;
+        return GroupOf(number) == MyGroup();
     }
 
     void DisableAiming()
@@ -380,6 +406,10 @@ public class MatchController : MonoBehaviour
         var cue = GetComponent<CueController>();
         if (cue != null) cue.ResetForNewGame();
 
+        // AI 复位: 清掉 AI 的球杆/观察状态, 但保留人机对战模式
+        var ai = GetComponent<BilliardAI>();
+        if (ai != null) ai.ResetForNewGame();
+
         if (_hud != null)
         {
             _hud.SetHint("");
@@ -400,7 +430,7 @@ public class MatchController : MonoBehaviour
         // 分组前球带还没出现, 在 hint 里补一句轮到谁
         string ev = groupsAssigned
             ? lastEvent
-            : "玩家 " + currentPlayer + " 击球    局面开放(未分组)    " + lastEvent;
+            : PlayerName(currentPlayer) + " 击球    局面开放(未分组)    " + lastEvent;
         _hud.SetEventText(ev);
     }
 }

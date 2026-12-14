@@ -46,7 +46,10 @@ public class CueController : MonoBehaviour
 
     Vector2 _hitOffset; // 击球点，单位圆内，(右, 上)
     bool _draggingHit; // 正在拖击球点
-    Texture2D _discTex; // 圆形贴图
+
+    // AI 接管
+    bool _aiControlled; // AI 是否正在控制球杆
+    bool _aiAiming; // AI 是否已经摆好球杆, 等待击球
 
     // 比赛判定
     MatchController _match;
@@ -60,20 +63,12 @@ public class CueController : MonoBehaviour
     void Start()
     {
         _cam = Camera.main;
-        _match = FindFirstObjectByType<MatchController>();
+        _match = GetComponent<MatchController>();
         _hud = GetComponent<HudUI>();
         _rig = FindFirstObjectByType<CameraRig>();
 
-        _all = FindObjectsByType<BallMotion>(FindObjectsSortMode.None); // 所有的球
-        // 遍历找白球
-        foreach (var b in _all)
-        {
-            if (b.name == "Ball_00")
-            {
-                _cue = b;
-                break;
-            }
-        }
+        _all = BallMotion.FindAll(); // 所有的球
+        _cue = BallMotion.FindCue(_all); // 白球
 
         // 球杆的生成 材质
         BuildStick();
@@ -90,6 +85,14 @@ public class CueController : MonoBehaviour
 
     void Update()
     {
+        // AI 接管: 必须放在最前面, 绕过下面观察模式隐藏球杆/瞄准线的逻辑,
+        // 这样玩家在 AI 回合也能看到球杆、瞄准线和右下角击球点
+        if (_aiControlled)
+        {
+            UpdateAiTurn();
+            return;
+        }
+
         // UI
         if (_hud != null)
         {
@@ -440,12 +443,7 @@ public class CueController : MonoBehaviour
     // 有没有球在动
     bool AnyBallMoving()
     {
-        foreach (var b in _all)
-        {
-            if (b.isPotted) continue;
-            if (b.velocity.sqrMagnitude > 1e-4f) return true;
-        }
-        return false;
+        return BallMotion.AnyMoving(_all);
     }
 
     // 展不展示球杆
@@ -478,6 +476,11 @@ public class CueController : MonoBehaviour
     public void ResetForNewGame()
     {
         CancelInteraction();
+
+        // 重开后控制权一定回到人类, 不残留 AI 的球杆状态
+        _aiControlled = false;
+        _aiAiming = false;
+
         ballInHand = false;
         _yaw = 0f;
 
@@ -495,6 +498,133 @@ public class CueController : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         enabled = true;
+    }
+
+    // ---------------- AI 接口 ----------------
+
+    public bool AiControlled => _aiControlled;
+    public bool AiAiming => _aiAiming;
+
+    // 交给 AI / 还给人类
+    public void SetAiControlled(bool on)
+    {
+        if (_aiControlled == on) return;
+
+        _aiControlled = on;
+        _aiAiming = false;
+
+        // 清掉人类蓄力/拖动/手球, 避免 AI 回合还残留交互状态
+        CancelInteraction();
+        if (_hud != null) _hud.ShowHitPanel(false);
+    }
+
+    // AI 选好方向、击球点、力度, 先把球杆/瞄准线亮出来
+    public void AiAim(Vector2 dir, Vector2 hitOffset, float charge)
+    {
+        if (dir.sqrMagnitude < 1e-8f) dir = Vector2.right; // 兜底, 避免 atan2(0,0)
+        dir.Normalize();
+
+        _yaw = Mathf.Atan2(dir.y, dir.x);
+        _hitOffset = Vector2.ClampMagnitude(hitOffset, 1f);
+        _charge = Mathf.Clamp01(charge);
+        _aiAiming = true;
+    }
+
+    // AI 击球: 和人类松手时完全同一套公式, 不直接改球的位置/速度
+    public void AiShoot()
+    {
+        if (!_aiControlled || !_aiAiming) return;
+        if (_cue == null || _cue.isPotted || ballInHand) return;
+        if (AnyBallMoving()) return;
+
+        Vector2 dir = AimDirection;
+        float speed = Mathf.Lerp(minSpeed, maxSpeed, _charge);
+        _cue.velocity = dir * speed;
+
+        Vector3 d3 = new Vector3(dir.x, 0f, dir.y);
+        float k = 5f * speed / (2f * TableLayout.BallRadius);
+        _cue.angularVelocity = Vector3.up * (-k * _hitOffset.x)
+                             - Vector3.Cross(d3, Vector3.up) * (k * _hitOffset.y);
+
+        _aiAiming = false;
+        _charge = 0f;
+        _hitOffset = Vector2.zero;
+
+        ShowStick(false);
+        SetAimVisible(false);
+        if (_hud != null) _hud.ShowHitPanel(false);
+    }
+
+    // AI 自由球: 直接把白球放到合法位置 (仍用 IsFreeSpot 校验, 不穿球不叠袋)
+    public bool AiPlaceCueBall(Vector2 position)
+    {
+        if (_cue == null) return false;
+
+        float R = TableLayout.BallRadius;
+        float maxX = TableLayout.PlayLength * 0.5f - R;
+        float maxZ = TableLayout.PlayWidth * 0.5f - R;
+
+        position.x = Mathf.Clamp(position.x, -maxX, maxX);
+        position.y = Mathf.Clamp(position.y, -maxZ, maxZ);
+
+        if (!IsFreeSpot(position)) return false;
+
+        // StartBallInHand() 把真球藏起来了, 这里要完整恢复
+        _cue.isPotted = false;
+        _cue.velocity = Vector2.zero;
+        _cue.angularVelocity = Vector3.zero;
+        _cue.transform.position = new Vector3(position.x, TableLayout.SurfaceY, position.y);
+
+        var r = _cue.GetComponent<Renderer>();
+        if (r != null) r.enabled = true;
+
+        ballInHand = false;
+        if (_handBall != null) _handBall.SetActive(false);
+
+        return true;
+    }
+
+    // AI 回合的显示: 不读人类鼠标, 只把 AI 选好的方向/击球点画出来
+    void UpdateAiTurn()
+    {
+        // 玩家在 AI 回合按 Tab 退出观察模式后, 别让光标一直锁着
+        if (_rig == null || !_rig.observeMode)
+        {
+            if (Cursor.lockState != CursorLockMode.None || !Cursor.visible)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+        }
+
+        if (_aiAiming)
+        {
+            if (_hud != null)
+            {
+                _hud.ShowHitPanel(true);
+                _hud.SetHitOffset(_hitOffset);
+                _hud.SetHint(AiHint());
+            }
+
+            UpdateStick(AimDirection, _charge);
+            UpdatePrediction(AimDirection);
+            return;
+        }
+
+        ShowStick(false);
+        SetAimVisible(false);
+
+        if (_hud != null)
+        {
+            _hud.ShowHitPanel(false);
+            _hud.SetHint(AiHint());
+        }
+    }
+
+    string AiHint()
+    {
+        if (_rig != null && _rig.observeMode) return "电脑回合: 观察模式, Tab 切换视角";
+        return "电脑回合: 等待击球";
     }
 
     // 收杆
@@ -515,50 +645,6 @@ public class CueController : MonoBehaviour
             Cursor.visible = true;
         }
     }
-
-    Texture2D DiscTexture()
-    {
-        if (_discTex != null) return _discTex;
-
-        int n = 128;
-        _discTex = new Texture2D(n, n, TextureFormat.RGBA32, false);
-
-        var px = new Color32[n * n];
-        float c = (n - 1) * 0.5f;
-        float rad = c - 1f;
-
-        // 圆?
-        for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++)
-            {
-                float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c));
-                px[y * n + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(rad - d));
-            }
-
-        _discTex.SetPixels32(px);
-        _discTex.Apply();
-        return _discTex;
-    }
-
-    // 绝对瞄准
-    // bool TryAimDirection(Vector2 screenPos, Vector3 from, out Vector2 dir)
-    // {
-    //     dir = Vector2.zero;
-    //     Ray ray = _cam.ScreenPointToRay(screenPos); // 屏幕点 -> 向量?
-    //     // 射线几乎平行于台面，没有交点
-    //     if (Mathf.Abs(ray.direction.y) < 1e-6f) return false;
-
-    //     // 求射线与 y = BallRadius 平面的交点 看看打不打得到白球
-    //     float t = (TableLayout.SurfaceY - ray.origin.y) / ray.direction.y;
-    //     if (t <= 0f) return false; // 在往斜上打
-
-    //     Vector3 hit = ray.origin + ray.direction * t; // 交点
-    //     Vector2 d = new Vector2(hit.x - from.x, hit.z - from.z);
-    //     if (d.sqrMagnitude < 1e-8f) return false;
-
-    //     dir = d.normalized;
-    //     return true;
-    // }
 
     bool TryPredict(Vector2 origin, Vector2 dir, out Vector2 contact)
     {
@@ -625,7 +711,8 @@ public class CueController : MonoBehaviour
         return true;
     }
 
-    bool IsFreeSpot(Vector2 p)
+    // 这个位置能不能放白球 (不碰别的球、不贴袋口)
+    public bool IsFreeSpot(Vector2 p)
     {
         float d = TableLayout.BallRadius * 2f;
         float d2 = d * d;

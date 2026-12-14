@@ -39,10 +39,12 @@ public class HudUI : MonoBehaviour
     int _bandPottedMask; // 落袋快照 (按球号)
     int _bandPlayer = -1; // 上次的当前玩家
     int _bandP1Group = -1; // 上次的玩家1分组
+    bool _bandAiLabels; // 球带当前是否按人机模式显示
+    bool _bandAiLabelsReady;
     bool _hintBelowBand; // hint 是否在球带下面
     const float BandIconSize = 52f; // 球带图标直径
     const float BandIconStep = 58f; // 图标 + 6 间距
-    const float BandLabelWidth = 100f; // 玩家名宽度
+    const float BandLabelWidth = 128f; // 玩家名宽度 (要放下"台球bot")
     const float BandLabelGap = 16f; // 玩家名和球组间距
 
     // 一个球图标槽位
@@ -304,12 +306,28 @@ public class HudUI : MonoBehaviour
         rt.sizeDelta = size;
     }
 
+    // 玩家名统一从 MatchController 取, 人机/本地两套文案只维护一份
+    void RefreshBandLabels()
+    {
+        if (_bandSides == null || _match == null) return;
+
+        bool ai = _match.AiMode;
+        if (_bandAiLabelsReady && ai == _bandAiLabels) return;
+
+        _bandAiLabelsReady = true;
+        _bandAiLabels = ai;
+
+        if (_bandSides[0] != null) _bandSides[0].label.text = _match.PlayerName(1);
+        if (_bandSides[1] != null) _bandSides[1].label.text = _match.PlayerName(2);
+    }
+
     // 每帧只刷状态, 不重建 GameObject
     void RefreshGroupBand()
     {
         if (_groupBand == null || _match == null) return;
 
         CacheBalls();
+        RefreshBandLabels();
 
         bool replaying = _replay != null && _replay.replaying;
         bool show = _match.groupsAssigned && _match.player1Group >= 0
@@ -418,7 +436,7 @@ public class HudUI : MonoBehaviour
     {
         if (_ballLookupReady) return;
 
-        var balls = FindObjectsByType<BallMotion>(FindObjectsSortMode.None);
+        var balls = _match != null ? _match.Balls : BallMotion.FindAll();
         if (balls == null || balls.Length == 0) return; // 还没生成, 下一帧再试
 
         _ballByNumber = new BallMotion[16];

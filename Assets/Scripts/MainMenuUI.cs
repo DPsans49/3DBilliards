@@ -50,7 +50,12 @@ public class MainMenuUI : MonoBehaviour
     GameObject _settingsRoot;
     GameObject _tutorialRoot;
     GameObject _pauseRoot;
+    GameObject _modeRoot;
     GameObject _dim;
+
+    // 电脑对手 / 对局模式
+    BilliardAI _ai;
+    bool _aiMode;
 
     Slider _lookSlider;
     Text _lookValue;
@@ -97,6 +102,11 @@ public class MainMenuUI : MonoBehaviour
         _match = FindFirstObjectByType<MatchController>();
         _replay = FindFirstObjectByType<ReplaySystem>();
         _hud = FindFirstObjectByType<HudUI>();
+
+        // 电脑对手由 MatchController 运行时挂上; 兜底: 找不到就自己补一个
+        _ai = _match != null ? _match.GetComponent<BilliardAI>() : FindFirstObjectByType<BilliardAI>();
+        if (_ai == null && _match != null)
+            _ai = _match.gameObject.AddComponent<BilliardAI>();
 
         // 有存档就先覆盖场景默认值, 再建 UI
         _remember = PlayerPrefs.GetInt(Pref("remember"), 1) == 1;
@@ -167,6 +177,13 @@ public class MainMenuUI : MonoBehaviour
         if (_tutorialRoot != null && _tutorialRoot.activeSelf)
         {
             BackToMainMenu();
+            return;
+        }
+
+        // 模式选择界面: Esc 回主菜单, 不打开暂停
+        if (_modeRoot != null && _modeRoot.activeSelf)
+        {
+            BackFromModeMenu();
             return;
         }
 
@@ -245,9 +262,16 @@ public class MainMenuUI : MonoBehaviour
         Stretch(_pauseRoot.GetComponent<RectTransform>());
         BuildPauseMenu(_pauseRoot.transform);
 
+        // 开始游戏后的模式选择
+        _modeRoot = new GameObject("ModeSelect", typeof(RectTransform));
+        _modeRoot.transform.SetParent(canvasGO.transform, false);
+        Stretch(_modeRoot.GetComponent<RectTransform>());
+        BuildModeMenu(_modeRoot.transform);
+
         _settingsRoot.SetActive(false);
         _tutorialRoot.SetActive(false);
         _pauseRoot.SetActive(false);
+        _modeRoot.SetActive(false);
     }
 
     void BuildMainMenu(Transform parent)
@@ -260,7 +284,7 @@ public class MainMenuUI : MonoBehaviour
         AddShadow(title, 3f);
 
         var start = MakeButton(parent, "开始游戏", new Vector2(0f, 78f), new Vector2(340f, 66f));
-        start.onClick.AddListener(StartGame);
+        start.onClick.AddListener(OpenModeMenu);
 
         var settings = MakeButton(parent, "设置", new Vector2(0f, -6f), new Vector2(340f, 66f));
         settings.onClick.AddListener(OpenSettingsFromMain);
@@ -473,6 +497,37 @@ public class MainMenuUI : MonoBehaviour
             new Vector2(0.5f, 0.5f), new Vector2(0f, -220f), new Vector2(600f, 30f));
     }
 
+    // 模式选择: 人机对战 / 本地双人 / 返回
+    void BuildModeMenu(Transform parent)
+    {
+        var card = MakePanel(parent, "ModeCard", new Vector2(780f, 640f), PanelColor);
+
+        var title = MakeText(card, "Title", "选择模式", 54, TextAnchor.MiddleCenter,
+            TextColor, FontStyle.Bold);
+        SetRect(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 218f), new Vector2(600f, 70f));
+
+        var subtitle = MakeText(card, "Subtitle",
+            "人机对战: 你执玩家, 电脑执台球bot\n本地双人: 同一台电脑轮流击球",
+            22, TextAnchor.MiddleCenter, MutedColor);
+        SetRect(subtitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 138f), new Vector2(680f, 80f));
+
+        var ai = MakeButton(card, "人机对战", new Vector2(0f, 34f), new Vector2(380f, 70f));
+        ai.onClick.AddListener(StartGameWithAi);
+
+        var local = MakeButton(card, "本地双人", new Vector2(0f, -52f), new Vector2(380f, 70f));
+        local.onClick.AddListener(StartGameLocal);
+
+        var back = MakeButton(card, "返回主菜单", new Vector2(0f, -154f), new Vector2(380f, 62f));
+        back.onClick.AddListener(BackFromModeMenu);
+
+        var hint = MakeText(card, "Hint", "按 Esc 也可以返回主菜单", 18,
+            TextAnchor.MiddleCenter, MutedColor);
+        SetRect(hint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -250f), new Vector2(600f, 30f));
+    }
+
     void MakeSectionHeader(Transform parent, string text, float x, float y)
     {
         var header = MakeText(parent, "Header_" + text, text, 20, TextAnchor.MiddleLeft, MutedColor);
@@ -644,6 +699,7 @@ public class MainMenuUI : MonoBehaviour
         _settingsRoot.SetActive(false);
         if (_tutorialRoot != null) _tutorialRoot.SetActive(false);
         if (_pauseRoot != null) _pauseRoot.SetActive(false);
+        if (_modeRoot != null) _modeRoot.SetActive(false);
         if (_dim != null) _dim.SetActive(true);
         _settingsFromPause = false;
         PauseGame();
@@ -652,6 +708,9 @@ public class MainMenuUI : MonoBehaviour
     void PauseGame()
     {
         Time.timeScale = 0f;
+
+        // 暂停时 AI 一起停, 避免它的计时器/状态机继续走
+        if (_ai != null) _ai.SetAiEnabled(false);
 
         // 先取消蓄力/击球点拖动, 否则暂停期间松开左键, 恢复后会立刻打出一杆
         if (_cue != null) _cue.CancelInteraction();
@@ -748,9 +807,48 @@ public class MainMenuUI : MonoBehaviour
         BeginGameplay();
     }
 
-    void StartGame()
+    // 主菜单"开始游戏" -> 先进模式选择
+    void OpenModeMenu()
     {
+        SaveIfDirty();
+
+        _menuRoot.SetActive(false);
+        _settingsRoot.SetActive(false);
+        if (_tutorialRoot != null) _tutorialRoot.SetActive(false);
+        if (_pauseRoot != null) _pauseRoot.SetActive(false);
+        if (_modeRoot != null) _modeRoot.SetActive(true);
+        if (_dim != null) _dim.SetActive(true);
+        _settingsFromPause = false;
+        PauseGame();
+    }
+
+    void StartGameWithAi()
+    {
+        StartGame(true);
+    }
+
+    void StartGameLocal()
+    {
+        StartGame(false);
+    }
+
+    void StartGame(bool aiMode)
+    {
+        _aiMode = aiMode;
+
+        if (_modeRoot != null) _modeRoot.SetActive(false);
+        if (_ai != null) _ai.SetAiEnabled(aiMode);
+
+        // 从结算界面退回主菜单再开一局时, 必须真的重开, 不能只恢复那个已经结束的局面
+        if (_match != null && _match.gameOver) _match.RestartGame();
+
         BeginGameplay();
+    }
+
+    void BackFromModeMenu()
+    {
+        if (_modeRoot != null) _modeRoot.SetActive(false);
+        ShowMainMenu(false);
     }
 
     void BeginGameplay()
@@ -761,6 +859,7 @@ public class MainMenuUI : MonoBehaviour
         _settingsRoot.SetActive(false);
         if (_tutorialRoot != null) _tutorialRoot.SetActive(false);
         if (_pauseRoot != null) _pauseRoot.SetActive(false);
+        if (_modeRoot != null) _modeRoot.SetActive(false);
         if (_dim != null) _dim.SetActive(false);
         _settingsFromPause = false;
 
@@ -769,6 +868,10 @@ public class MainMenuUI : MonoBehaviour
         if (_rig != null) _rig.enabled = true;
         if (_match != null) _match.enabled = true;
         if (_replay != null) _replay.enabled = true;
+
+        // 暂停时 AI 被停掉了, 恢复时按当前模式重新启用
+        if (_ai != null) _ai.SetAiEnabled(_aiMode);
+
         if (_hudCanvas != null) _hudCanvas.SetActive(true);
 
         Cursor.lockState = CursorLockMode.None;

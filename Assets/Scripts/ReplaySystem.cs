@@ -50,9 +50,9 @@ public class ReplaySystem : MonoBehaviour
 
     void Start()
     {
-        _all = FindObjectsByType<BallMotion>(FindObjectsSortMode.None);
+        _all = BallMotion.FindAll();
         _rig = FindFirstObjectByType<CameraRig>();
-        _match = FindFirstObjectByType<MatchController>();
+        _match = GetComponent<MatchController>();
         _hud = GetComponent<HudUI>();
 
         _lastPos = new Vector3[_all.Length];

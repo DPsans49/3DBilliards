@@ -183,6 +183,39 @@ public class BallMotion : MonoBehaviour
         Potted?.Invoke(this);
     }
 
+    // ---------------- 共用查询 ----------------
+
+    // 所有球 (场景由 TableBuilder 运行时生成)
+    public static BallMotion[] FindAll()
+    {
+        return FindObjectsByType<BallMotion>(FindObjectsSortMode.None);
+    }
+
+    // 找白球: 生成时命名为 Ball_00
+    public static BallMotion FindCue(BallMotion[] balls)
+    {
+        if (balls == null) return null;
+
+        foreach (var b in balls)
+            if (b != null && b.name == "Ball_00") return b;
+
+        return null;
+    }
+
+    // 有没有球在动; 所有控制器共用同一个阈值
+    public static bool AnyMoving(BallMotion[] balls)
+    {
+        if (balls == null) return false;
+
+        foreach (var b in balls)
+        {
+            if (b == null || b.isPotted) continue;
+            if (b.velocity.sqrMagnitude > 1e-4f) return true;
+        }
+
+        return false;
+    }
+
     // void Start()
     // {
 
