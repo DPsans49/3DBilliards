@@ -56,6 +56,15 @@ public class MainMenuUI : MonoBehaviour
     // 电脑对手 / 对局模式
     BilliardAI _ai;
     bool _aiMode;
+    Button _continueButton; // 模式选择里的“继续游戏”, 按需显示/隐藏
+    Text _continueModeText; // 提示“继续游戏”对应的是哪个模式
+    RectTransform _aiButtonRect;
+    RectTransform _localButtonRect;
+    RectTransform _backButtonRect;
+    Vector2 _aiButtonBasePos;
+    Vector2 _localButtonBasePos;
+    Vector2 _backButtonBasePos;
+    const float ModeButtonsContinueShift = 118f; // 出现“继续游戏”时下面按钮整体下移的距离
 
     Slider _lookSlider;
     Text _lookValue;
@@ -475,57 +484,80 @@ public class MainMenuUI : MonoBehaviour
 
     void BuildPauseMenu(Transform parent)
     {
-        var card = MakePanel(parent, "PauseCard", new Vector2(640f, 560f), PausePanelColor);
+        var card = MakePanel(parent, "PauseCard", new Vector2(640f, 660f), PausePanelColor);
 
         var title = MakeText(card, "Title", "暂停", 54, TextAnchor.MiddleCenter,
             TextColor, FontStyle.Bold);
         SetRect(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 190f), new Vector2(600f, 70f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 245f), new Vector2(600f, 70f));
 
-        var resume = MakeButton(card, "回到游戏", new Vector2(0f, 70f), new Vector2(320f, 66f));
+        var resume = MakeButton(card, "回到游戏", new Vector2(0f, 140f), new Vector2(320f, 66f));
         resume.onClick.AddListener(ResumeGame);
 
-        var settings = MakeButton(card, "设置", new Vector2(0f, -20f), new Vector2(320f, 66f));
+        var restart = MakeButton(card, "重开本局", new Vector2(0f, 50f), new Vector2(320f, 66f));
+        restart.onClick.AddListener(RestartCurrentGame);
+
+        var settings = MakeButton(card, "设置", new Vector2(0f, -40f), new Vector2(320f, 66f));
         settings.onClick.AddListener(OpenSettingsFromPause);
 
-        var main = MakeButton(card, "回到主界面", new Vector2(0f, -110f), new Vector2(320f, 66f));
+        var main = MakeButton(card, "回到主界面", new Vector2(0f, -130f), new Vector2(320f, 66f));
         main.onClick.AddListener(ReturnToMainMenu);
 
         var hint = MakeText(card, "Hint", "按 Esc 继续游戏", 18,
             TextAnchor.MiddleCenter, MutedColor);
         SetRect(hint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -220f), new Vector2(600f, 30f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -270f), new Vector2(600f, 30f));
     }
 
-    // 模式选择: 人机对战 / 本地双人 / 返回
+    // 模式选择: 继续游戏 / 人机对战 / 本地双人 / 返回
     void BuildModeMenu(Transform parent)
     {
-        var card = MakePanel(parent, "ModeCard", new Vector2(780f, 640f), PanelColor);
+        var card = MakePanel(parent, "ModeCard", new Vector2(780f, 760f), PanelColor);
 
         var title = MakeText(card, "Title", "选择模式", 54, TextAnchor.MiddleCenter,
             TextColor, FontStyle.Bold);
         SetRect(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 218f), new Vector2(600f, 70f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 280f), new Vector2(600f, 70f));
 
         var subtitle = MakeText(card, "Subtitle",
             "人机对战: 你执玩家, 电脑执台球bot\n本地双人: 同一台电脑轮流击球",
             22, TextAnchor.MiddleCenter, MutedColor);
         SetRect(subtitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 138f), new Vector2(680f, 80f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 200f), new Vector2(680f, 80f));
 
-        var ai = MakeButton(card, "人机对战", new Vector2(0f, 34f), new Vector2(380f, 70f));
+        var cont = MakeButton(card, "继续游戏", new Vector2(0f, 70f), new Vector2(380f, 70f));
+        cont.onClick.AddListener(ContinueGame);
+        _continueButton = cont;
+        cont.gameObject.SetActive(false);
+
+        // 继续游戏上面的一行小字: 说明这次继续的是哪种模式
+        _continueModeText = MakeText(card, "ContinueModeText", "", 22,
+            TextAnchor.MiddleCenter, BodyColor);
+        SetRect(_continueModeText.rectTransform, new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0f, 136f), new Vector2(680f, 30f));
+        _continueModeText.gameObject.SetActive(false);
+
+        // 没有“继续游戏”时, 这三个按钮靠近副标题; 出现继续时整体下移
+        var ai = MakeButton(card, "人机对战", new Vector2(0f, 100f), new Vector2(380f, 70f));
         ai.onClick.AddListener(StartGameWithAi);
+        _aiButtonRect = ai.GetComponent<RectTransform>();
+        _aiButtonBasePos = _aiButtonRect.anchoredPosition;
 
-        var local = MakeButton(card, "本地双人", new Vector2(0f, -52f), new Vector2(380f, 70f));
+        var local = MakeButton(card, "本地双人", new Vector2(0f, 10f), new Vector2(380f, 70f));
         local.onClick.AddListener(StartGameLocal);
+        _localButtonRect = local.GetComponent<RectTransform>();
+        _localButtonBasePos = _localButtonRect.anchoredPosition;
 
-        var back = MakeButton(card, "返回主菜单", new Vector2(0f, -154f), new Vector2(380f, 62f));
+        var back = MakeButton(card, "返回主菜单", new Vector2(0f, -88f), new Vector2(380f, 62f));
         back.onClick.AddListener(BackFromModeMenu);
+        _backButtonRect = back.GetComponent<RectTransform>();
+        _backButtonBasePos = _backButtonRect.anchoredPosition;
 
         var hint = MakeText(card, "Hint", "按 Esc 也可以返回主菜单", 18,
             TextAnchor.MiddleCenter, MutedColor);
         SetRect(hint.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -250f), new Vector2(600f, 30f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -300f), new Vector2(600f, 30f));
     }
 
     void MakeSectionHeader(Transform parent, string text, float x, float y)
@@ -807,6 +839,57 @@ public class MainMenuUI : MonoBehaviour
         BeginGameplay();
     }
 
+    // 暂停菜单“重开本局”: 保持当前模式, 用完整重置入口原地开新局
+    void RestartCurrentGame()
+    {
+        if (_match == null) return;
+
+        // 先停掉旧 AI/托管状态; 新局由 BeginGameplay 按 _aiMode 重新启用
+        if (_ai != null) _ai.SetAiEnabled(false);
+
+        _match.RestartGame();
+        BeginGameplay();
+    }
+
+    // 模式选择“继续游戏”: 不重开, 只恢复当前这一局
+    void ContinueGame()
+    {
+        if (_match == null || !_match.MatchInProgress)
+        {
+            RefreshContinueButton();
+            return;
+        }
+
+        if (_modeRoot != null) _modeRoot.SetActive(false);
+        BeginGameplay();
+    }
+
+    // “继续游戏”只在已开局且尚未结束时显示; 初始空闲、已结束都隐藏
+    void RefreshContinueButton()
+    {
+        bool show = _match != null && _match.MatchInProgress;
+
+        // 模式文字必须取自 MainMenuUI._aiMode: 暂停时 AI 被禁用, BilliardAI 自己不知道模式了
+        if (_continueModeText != null)
+        {
+            if (show)
+                _continueModeText.text = "进行中的对局: " + (_aiMode ? "人机对战" : "本地双人");
+            _continueModeText.gameObject.SetActive(show);
+        }
+
+        if (_continueButton != null)
+            _continueButton.gameObject.SetActive(show);
+
+        // 没有继续游戏时下面按钮贴近副标题; 有继续时给按钮和模式提示腾出位置
+        float shift = show ? ModeButtonsContinueShift : 0f;
+        if (_aiButtonRect != null)
+            _aiButtonRect.anchoredPosition = _aiButtonBasePos - new Vector2(0f, shift);
+        if (_localButtonRect != null)
+            _localButtonRect.anchoredPosition = _localButtonBasePos - new Vector2(0f, shift);
+        if (_backButtonRect != null)
+            _backButtonRect.anchoredPosition = _backButtonBasePos - new Vector2(0f, shift);
+    }
+
     // 主菜单"开始游戏" -> 先进模式选择
     void OpenModeMenu()
     {
@@ -820,6 +903,7 @@ public class MainMenuUI : MonoBehaviour
         if (_dim != null) _dim.SetActive(true);
         _settingsFromPause = false;
         PauseGame();
+        RefreshContinueButton();
     }
 
     void StartGameWithAi()
@@ -837,10 +921,13 @@ public class MainMenuUI : MonoBehaviour
         _aiMode = aiMode;
 
         if (_modeRoot != null) _modeRoot.SetActive(false);
-        if (_ai != null) _ai.SetAiEnabled(aiMode);
 
-        // 从结算界面退回主菜单再开一局时, 必须真的重开, 不能只恢复那个已经结束的局面
-        if (_match != null && _match.gameOver) _match.RestartGame();
+        // 先关掉旧模式的 AI/托管, 避免观察状态和上一局一起被带进新局
+        if (_ai != null) _ai.SetAiEnabled(false);
+
+        // 不管当前是空闲、对局进行中还是已结束, 点模式按钮都完整新开一局;
+        // 新模式由 BeginGameplay() 按 _aiMode 启用
+        if (_match != null) _match.RestartGame();
 
         BeginGameplay();
     }

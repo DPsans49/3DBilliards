@@ -546,6 +546,9 @@ public class CueController : MonoBehaviour
     // 把方向、击球点、蓄力换算成白球的初速度和角速度; 人类松手和 AI 出杆共用这一份公式
     void ApplyShot(Vector2 dir, Vector2 hitOffset, float charge)
     {
+        // 先记下这一杆开始前的比赛状态, 再让球动起来
+        if (_match != null) _match.OnShotStarted();
+
         float speed = Mathf.Lerp(minSpeed, maxSpeed, charge);
         _cue.velocity = dir * speed;
 

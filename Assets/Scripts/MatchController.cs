@@ -23,8 +23,8 @@ public class MatchController : MonoBehaviour
     }
     BallHome[] _home; // 开局球位, R 重开时原地还原
 
-    bool _wasMoving; // 上一帧有没有球在动
     bool _shotActive; // 这一杆是否已经开始、还没结算
+    bool _canShootEightAtShotStart; // 这一杆开始时是否已经轮到打黑 8
     readonly List<BallMotion> _potted = new List<BallMotion>(); // 本杆落袋的球
     readonly HashSet<BallMotion> _pottedAtStart = new HashSet<BallMotion>(); // 开杆前已经在袋里的
     readonly List<BallMotion> _pottedOrder = new List<BallMotion>(); // 本杆真实落袋顺序
@@ -38,7 +38,9 @@ public class MatchController : MonoBehaviour
     // 组名
     static string GroupName(int group) => group == 0 ? "全色 1-7" : "花色 9-15";
 
+    bool _matchStarted; // 是否已经真正开始过一局; 初始空闲为 false, 不能只看 gameOver
     public bool gameOver; // 游戏结束
+    public bool MatchInProgress => _matchStarted && !gameOver; // 是否有进行中的对局
     public bool onEight; // 当前玩家可以打黑 8
     public bool BreakDone => _breakDone; // 开球杆是否已过 (只读, 给 AI 判断开球用)
     BallMotion _firstHit; // 白球先碰到的球
@@ -114,31 +116,18 @@ public class MatchController : MonoBehaviour
 
         bool moving = AnyBallMoving();
 
-        // 上升沿 有人击球 记录这一杆
-        if (!_wasMoving && moving)
-        {
-            _shotActive = true;
-            _potted.Clear();
-            _pottedOrder.Clear();
+        // 正常出杆会在 CueController.ApplyShot() 里调用 OnShotStarted() 开始记录;
+        // 这里兜底: 万一有出杆路径没经过 ApplyShot(), 看到球动起来时再补记
+        if (!_shotActive && moving)
+            BeginShot();
 
-            _firstHit = null;
-            _railAfterContact = false;
-            _railBalls.Clear(); // 打的时候清空碰库的球
-
-            // 记住开杆前已经在袋里的球
-            _pottedAtStart.Clear();
-            foreach (var b in _all)
-                if (b.isPotted) _pottedAtStart.Add(b);
-        }
-
-        // 下降沿 所有球都停了 结算
-        if (_wasMoving && !moving && _shotActive)
+        // 所有球都停了就结算, 不依赖上一帧是否在动:
+        // 很短的球路可能在两次 Update 之间就已经停稳
+        if (_shotActive && !moving)
         {
             _shotActive = false;
             ResolveShot();
         }
-
-        _wasMoving = moving;
 
         // 更新UI
         RefreshHud();
@@ -152,6 +141,35 @@ public class MatchController : MonoBehaviour
     bool AnyBallMoving()
     {
         return BallMotion.AnyMoving(_all);
+    }
+
+    // 出杆瞬间由 CueController.ApplyShot() 调用, 人类和 AI 共用
+    public void OnShotStarted()
+    {
+        if (gameOver || _all == null) return;
+        BeginShot();
+    }
+
+    // 开始记录一杆: 清掉上一杆的数据, 并在任何球落袋前记下这一杆开始时的状态
+    void BeginShot()
+    {
+        _shotActive = true;
+
+        _potted.Clear();
+        _pottedOrder.Clear();
+
+        _firstHit = null;
+        _railAfterContact = false;
+        _railBalls.Clear(); // 打的时候清空碰库的球
+
+        // 黑 8 能不能打按出杆前判断:
+        // 同一杆里清完最后一颗组球后再进黑 8, 也不能算合法胜利
+        _canShootEightAtShotStart = CanShootEight();
+
+        // 记住开杆前已经在袋里的球
+        _pottedAtStart.Clear();
+        foreach (var b in _all)
+            if (b.isPotted) _pottedAtStart.Add(b);
     }
 
     void ResolveShot()
@@ -202,7 +220,9 @@ public class MatchController : MonoBehaviour
         // 8号球的处理
         if (potted8 > 0)
         {
-            bool win = !foul && CanShootEight();
+            // 黑 8 是否合法看的是这一杆开始时的状态:
+            // 同杆打进最后一颗组球和黑 8 (无论先后) 都不能判胜
+            bool win = !foul && _canShootEightAtShotStart;
             gameOver = true;
 
             if (win)
@@ -366,6 +386,8 @@ public class MatchController : MonoBehaviour
     // R 重开: 不重载场景, 只把球和比赛状态复位
     public void RestartGame()
     {
+        _matchStarted = true; // 从这里开始才算“已开局”, 初始空闲不算
+
         currentPlayer = 1;
         lastEvent = "开球";
         groupsAssigned = false;
@@ -377,8 +399,8 @@ public class MatchController : MonoBehaviour
         _railAfterContact = false;
         _railBalls.Clear();
         _breakDone = false;
-        _wasMoving = false;
         _shotActive = false;
+        _canShootEightAtShotStart = false;
         _potted.Clear();
         _pottedAtStart.Clear();
         _pottedOrder.Clear();
