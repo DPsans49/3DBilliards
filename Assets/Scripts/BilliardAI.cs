@@ -276,9 +276,8 @@ public class BilliardAI : MonoBehaviour
         best = Vector2.zero;
         _spotCandidates.Clear();
 
-        float R = TableLayout.BallRadius;
-        float maxX = TableLayout.PlayLength * 0.5f - R - 0.01f;
-        float maxZ = TableLayout.PlayWidth * 0.5f - R - 0.01f;
+        float maxX = TableLayout.MaxBallX - 0.01f;
+        float maxZ = TableLayout.MaxBallZ - 0.01f;
 
         // 开球点也作为一个普通候选, 不再强制优先
         AddSpotCandidate(new Vector2(TableLayout.HeadSpot.x, TableLayout.HeadSpot.z));
@@ -501,10 +500,10 @@ public class BilliardAI : MonoBehaviour
         plan.score = float.MaxValue;
 
         float R = TableLayout.BallRadius;
-        float minX = -TableLayout.PlayLength * 0.5f + R;
-        float maxX = TableLayout.PlayLength * 0.5f - R;
-        float minZ = -TableLayout.PlayWidth * 0.5f + R;
-        float maxZ = TableLayout.PlayWidth * 0.5f - R;
+        float maxX = TableLayout.MaxBallX;
+        float maxZ = TableLayout.MaxBallZ;
+        float minX = -maxX;
+        float minZ = -maxZ;
 
         // 切角太薄时, 目标球只拿到很小一部分速度, 实战命中率很低
         const float minCutDot = 0.5f;

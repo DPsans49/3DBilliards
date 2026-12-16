@@ -45,8 +45,8 @@ public class BallMotion : MonoBehaviour
 
         // 球心只能到库边缩一圈 (碰撞箱?)
         float R = TableLayout.BallRadius;
-        float maxX = TableLayout.PlayLength * 0.5f - R;
-        float maxZ = TableLayout.PlayWidth * 0.5f - R;
+        float maxX = TableLayout.MaxBallX;
+        float maxZ = TableLayout.MaxBallZ;
 
         // 库边损失
         if (p.x > maxX)

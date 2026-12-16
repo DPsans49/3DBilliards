@@ -33,6 +33,9 @@ public static class TableLayout
 
     // 球的数据
     public const float BallRadius = 0.028575f; // 半径
+    // 球心能到达的最大 x/z（台面半长/半宽减球半径）；运动、瞄准预测和 AI 共用
+    public static float MaxBallX => PlayLength * 0.5f - BallRadius;
+    public static float MaxBallZ => PlayWidth * 0.5f - BallRadius;
     public const float TableTopY = 0.75f; // 台面在房间里的高度（地板 y=0）
     public static float SurfaceY => TableTopY + BallRadius; // 球心所在的世界高度
     // 台球术语? 两个用来摆球的点
@@ -77,7 +80,6 @@ public class TableBuilder : MonoBehaviour
     [Header("颜色")]
     // 桌面的各种颜色
     public Color clothColor = new Color(0.05f, 0.33f, 0.17f);
-    public Color cushionColor = new Color(0.03f, 0.24f, 0.12f);
     // public Color woodColor = new Color(0.26f, 0.14f, 0.07f);
     // 明暗木纹
     public Color woodDark = new Color(0.17f, 0.08f, 0.04f);
@@ -132,7 +134,11 @@ public class TableBuilder : MonoBehaviour
     [Header("程序化纹理")]
     public int woodTextureSize = 512;
 
+    // 一张台布贴图在台面上覆盖多少米。UV 按米制生成，避免内置 Cube 的 0..1 UV 被拉伸
+    const float ClothTile = 0.30f;
+
     Material _cloth, _cushion, _wood, _pocket;
+    Texture2D _clothAlbedoTex, _clothNormalTex;
     Texture2D _woodTex;
     Transform _tableRoot;
 
@@ -212,6 +218,7 @@ public class TableBuilder : MonoBehaviour
             new Vector3(TableLayout.PlayLength, TableLayout.BedThickness, TableLayout.PlayWidth),
             _cloth);
 
+        BuildClothBed(); // 带米制 UV 的台面布面，盖在 Bed Cube 顶面上
         BuildCushions(); // 库边
         BuildRails(); // 木框
         BuildPockets(); // 袋口
@@ -231,9 +238,16 @@ public class TableBuilder : MonoBehaviour
             return false;
         }
 
-        // 纹理们
-        _cloth = SceneUtil.Standard(clothColor, 0.05f);
-        _cushion = SceneUtil.Standard(cushionColor, 0.05f);
+        // 台布：程序化织纹 albedo + 法线，只在这里生成一次
+        ProcTexture.Cloth(512, clothColor, 0.75f, out _clothAlbedoTex, out _clothNormalTex);
+        _cloth = SceneUtil.Standard(Color.white, 0.16f);
+        _cloth.mainTexture = _clothAlbedoTex;
+        _cloth.SetTexture("_BumpMap", _clothNormalTex);
+        _cloth.SetFloat("_BumpScale", 0.45f);
+        _cloth.EnableKeyword("_NORMALMAP"); // 运行时改材质不会自动打开法线变体
+
+        // 库边和台面用同一块台布；库边网格的米制 UV 在 CushionSegment 里生成
+        _cushion = _cloth;
         _pocket = SceneUtil.Standard(pocketColor, 0.02f);
 
         // 木头
@@ -335,6 +349,41 @@ public class TableBuilder : MonoBehaviour
         return tex;
     }
 
+    // 内置 Cube 的顶面 UV 只有 0..1，2.54×1.27 的台面直接铺贴图会明显拉伸。
+    // 所以在 Bed 顶面上方 1mm 盖一张只有顶面的网格，UV 按米制生成；Bed 保留作侧面和裙边。
+    void BuildClothBed()
+    {
+        float hx = TableLayout.PlayLength * 0.5f;
+        float hz = TableLayout.PlayWidth * 0.5f;
+        float u = TableLayout.PlayLength / ClothTile;
+        float v = TableLayout.PlayWidth / ClothTile;
+        const float lift = 0.001f;
+
+        var mesh = new Mesh();
+        mesh.name = "ClothBed";
+        mesh.vertices = new[]
+        {
+            new Vector3(-hx, lift, -hz),
+            new Vector3( hx, lift, -hz),
+            new Vector3( hx, lift,  hz),
+            new Vector3(-hx, lift,  hz),
+        };
+        mesh.uv = new[]
+        {
+            new Vector2(0f, 0f),
+            new Vector2(u, 0f),
+            new Vector2(u, v),
+            new Vector2(0f, v),
+        };
+        mesh.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+        // 从上往下看是顺时针，法线朝上；顺序反了会被背面剔除
+        mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
+        mesh.RecalculateTangents(); // 法线贴图需要切线
+        mesh.RecalculateBounds();
+
+        MeshFactory.MeshObject("ClothBed", _tableRoot, mesh, Vector3.zero, _cloth);
+    }
+
     // 生cube
     GameObject SpawnCube(string name, Vector3 pos, Vector3 size, Material mat)
     {
@@ -408,6 +457,7 @@ public class TableBuilder : MonoBehaviour
         }
 
         var verts = new List<Vector3>();
+        var uvs = new List<Vector2>();
         var tris = new List<int>();
 
         const int steps = 10;
@@ -421,20 +471,20 @@ public class TableBuilder : MonoBehaviour
             float x0 = Mathf.Sqrt(Mathf.Max(r * r - t0 * t0, 0.0001f));
             float x1 = Mathf.Sqrt(Mathf.Max(r * r - t1 * t1, 0.0001f));
 
-            AddCushionQuad(verts, tris,
+            AddCushionQuad(verts, uvs, tris,
                 P(s0 + x0, t0, h), P(s1 - x0, t0, h),
                 P(s1 - x1, t1, h), P(s0 + x1, t1, h),
                 Vector3.up);
         }
 
         // 内侧立面 (朝比赛区)
-        AddCushionQuad(verts, tris,
+        AddCushionQuad(verts, uvs, tris,
             P(s0 + r, 0f, 0f), P(s1 - r, 0f, 0f),
             P(s1 - r, 0f, h), P(s0 + r, 0f, h),
             D(0f, -1f));
 
         // 外侧立面 (朝木框)
-        AddCushionQuad(verts, tris,
+        AddCushionQuad(verts, uvs, tris,
             P(s0 + xOuter, c, 0f), P(s1 - xOuter, c, 0f),
             P(s1 - xOuter, c, h), P(s0 + xOuter, c, h),
             D(0f, 1f));
@@ -449,12 +499,12 @@ public class TableBuilder : MonoBehaviour
             float tm = (t0 + t1) * 0.5f;
             float xm = Mathf.Sqrt(Mathf.Max(r * r - tm * tm, 0.0001f));
 
-            AddCushionQuad(verts, tris,
+            AddCushionQuad(verts, uvs, tris,
                 P(s0 + x0, t0, 0f), P(s0 + x0, t0, h),
                 P(s0 + x1, t1, h), P(s0 + x1, t1, 0f),
                 D(-xm, -tm).normalized);
 
-            AddCushionQuad(verts, tris,
+            AddCushionQuad(verts, uvs, tris,
                 P(s1 - x0, t0, 0f), P(s1 - x0, t0, h),
                 P(s1 - x1, t1, h), P(s1 - x1, t1, 0f),
                 D(xm, -tm).normalized);
@@ -463,19 +513,25 @@ public class TableBuilder : MonoBehaviour
         var mesh = new Mesh();
         mesh.name = name;
         mesh.vertices = verts.ToArray();
+        mesh.uv = uvs.ToArray();
         mesh.triangles = tris.ToArray();
         mesh.RecalculateNormals();
+        mesh.RecalculateTangents(); // 法线贴图需要切线
         mesh.RecalculateBounds();
 
         MeshFactory.MeshObject(name, _tableRoot, mesh, Vector3.zero, _cushion);
     }
 
     // 加一个四边形, 并按 desired 方向修正绕序
-    static void AddCushionQuad(List<Vector3> verts, List<int> tris,
+    static void AddCushionQuad(List<Vector3> verts, List<Vector2> uvs, List<int> tris,
                                Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 desired)
     {
         int i = verts.Count;
         verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+        uvs.Add(ClothUV(a, desired));
+        uvs.Add(ClothUV(b, desired));
+        uvs.Add(ClothUV(c, desired));
+        uvs.Add(ClothUV(d, desired));
 
         Vector3 n = Vector3.Cross(b - a, c - a);
         if (Vector3.Dot(n, desired) >= 0f)
@@ -488,6 +544,16 @@ public class TableBuilder : MonoBehaviour
             tris.Add(i); tris.Add(i + 2); tris.Add(i + 1);
             tris.Add(i); tris.Add(i + 3); tris.Add(i + 2);
         }
+    }
+
+    // 库边没有现成 UV：按面的主要朝向做米制平面映射，和台面用同一个贴图尺寸
+    static Vector2 ClothUV(Vector3 p, Vector3 normal)
+    {
+        if (Mathf.Abs(normal.y) > 0.5f)
+            return new Vector2(p.x, p.z) / ClothTile;   // 顶面：沿台面 x/z
+        if (Mathf.Abs(normal.x) > Mathf.Abs(normal.z))
+            return new Vector2(p.z, p.y) / ClothTile;   // 端面：沿 z/y
+        return new Vector2(p.x, p.y) / ClothTile;       // 长边立面：沿 x/y
     }
 
     // 生木框

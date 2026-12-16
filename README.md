@@ -2,17 +2,17 @@
 
 基于 Unity 的 3D 台球游戏（计算机图形学大作业）。场景、球桌与 UI 全部在运行时生成，支持人机对战、本地双人、简化中八规则、击球点加塞、回放和昼夜变化。
 
-**当前版本：v1.1.0**
+**当前版本：v1.1.1**
 
-## v1.1.0 亮点
+## v1.1.1 亮点
 
-- 新增 **人机对战**：玩家 1 为人类，玩家 2 为“台球bot”。
-- 新增 **开始游戏模式选择**：人机对战 / 本地双人 / 返回主菜单；`Esc` 在模式选择界面直接返回主菜单。
-- AI 回合自动进入观察模式，能看到 AI 的球杆、瞄准线和右下角击球点红点。
-- AI 会自己选目标球、袋口、力度和左右塞；没有进球线路时会打安全球；获得自由球时会自己摆白球。
-- 人机模式文本改为“玩家 / 台球bot”，8 号结算显示“恭喜xxx获胜”。
-- 改进碰撞法线：修复切球时目标球被穿透方向带偏的问题，人机与人类击球都更准。
-- 整理重复实现：球查找/运动判断、合法目标、自由球校验、玩家名都收敛到共用入口。
+- 台面升级为 **程序化台布材质**：可无缝平铺的织纹 albedo + normal，近看有细密斜纹、纤维颗粒和轻微布面光泽，中远景保持低对比。
+- 台面改用带 **米制 UV** 的专用布面网格，解决内置 Cube 的 0–1 UV 直接把贴图拉满 2.54×1.27 台面的拉伸问题；原 Bed Cube 保留。
+- 台布继续使用 `Standard` 材质，不新增 shader；法线贴图按 linear 创建并开启 `_NORMALMAP`，smoothness 压到布面范围。
+- **库边统一使用同一块台布材质**，自建库边网格补上米制 UV 与切线。
+- 贴图只在 `TableBuilder.BuildMaterials()` 中生成一次，不进入逐帧更新。
+- 整理重复实现：人类与 AI 共用击球换算 `ApplyShot()`，台面可用边界收进 `TableLayout.MaxBallX/MaxBallZ`，并删除已失效的 `cushionColor` 字段。
+- v1.1.0 的人机对战、模式选择、规则、物理、回放、昼夜和 UI 行为保持不变。
 
 ## 运行环境
 
@@ -104,14 +104,15 @@ dotnet build Assembly-CSharp.csproj -v:q -nologo
 
 - **运行时生成场景**：`SceneBuilder.Build()` 依次调用岛体、观景台、栏杆、海面、造景、凉亭、植被、码头 8 个 Builder；`SceneUtil` 统一 primitive 的命名、父级、材质和 Collider 清理。
 - **程序化地形**：岛体是一张 160 段的环形网格，高度由平台、断崖、海底三段函数生成；`IslandTerrain.shader` 按坡度和高度混合沙/岩纹理，湿沙带跟随 `SeaBuilder.Level`。
-- **程序化网格与纹理**：场景物件由 `MeshFactory`（Disc / Annulus / Lathe / LatheArc / Tube）和 `ProcTexture`（StoneTiles / Ground / WaveNormal）生成，不依赖外部模型；唯一的外部贴图是球号图集。
+- **程序化网格与纹理**：场景物件由 `MeshFactory`（Disc / Annulus / Lathe / LatheArc / Tube）和 `ProcTexture`（StoneTiles / Ground / WaveNormal / Cloth）生成，不依赖外部模型；唯一的外部贴图是球号图集。
+- **台布材质**：`ProcTexture.Cloth()` 生成 512×512 的可无缝平铺贴图。albedo 以 `clothColor` 为基调，叠加 2/2 斜纹、经纬向纤维和低频斑驳，平均亮度保持在 1 附近；normal 由同一张高度场差分得到，并用 `Texture2D(..., true)` 按 linear 模式创建。台面由 4 顶点、2 三角形的 `ClothBed` 网格呈现，UV = 台面 x/z ÷ 0.30m，位于 Bed 顶面上方 1mm；材质为 `Standard`，smoothness 0.16，`_BumpScale` 0.45，并显式开启 `_NORMALMAP`。库边复用同一材质，`CushionSegment` 按面朝向生成米制 UV，`ClothUV` 与 `BuildClothBed` 共用 `ClothTile` 常量。
 - **自定义 shader**：海面用两层滚动法线 + 菲涅尔 + 太阳光路 + 近岸浅色；天空盒 `DuskSky` 与 `TimeOfDay` 同步太阳方向和颜色；台球用 `BilliardBall` 绘制花色条带和号码图集。
 - **台球物理**：不使用 Unity 的 Rigidbody / Collider。`BallMotion` 在 FixedUpdate 里自行积分速度、摩擦和自旋，并处理库边与袋口；`BilliardPhysics` 以执行顺序 50 统一求解球-球碰撞（位置修正 + 动量守恒）。
 - **扫掠接触法线**：球-球碰撞不再直接用穿透后的球心连线当法线，而是用相对运动直线与目标球 2R 碰撞圆的“进入交点”求接触法线；只在两球相互接近时使用。这样高速切球不会因为一个物理步的穿透把目标球带偏。
-- **击球**：`CueController` 把蓄力映射为初速度，把击球点偏移映射为角速度，实现高低杆和左右塞；AI 通过 `AiAim()` / `AiShoot()` 复用同一套公式。
+- **击球**：`CueController` 把蓄力映射为初速度，把击球点偏移映射为角速度，实现高低杆和左右塞；人类松手和 AI 出杆都调用同一个 `ApplyShot()`，不再各写一份。
 - **昼夜**：`TimeOfDay` 用关键帧调色板驱动太阳、天空、海面与环境光；夜里点亮 11 盏点光源，阴影关闭以控制开销。
 - **输入与 UI**：使用新 Input System；场景里没有 EventSystem，由 `MainMenuUI` 运行时创建；所有 UI 由代码构建，中文字体优先用 `MiSans-Bold.ttf`，缺失时回退系统雅黑；HUD 顶部一行分组球带显示双方剩余组球，文字带黑描边。
-- **共用查询**：`BallMotion.FindAll()` / `FindCue()` / `AnyMoving()` 统一球数组、白球查找和“是否有球在动”的阈值；`MatchController.IsLegalTarget()` / `PlayerName()` 统一合法目标与玩家显示名；`CueController.IsFreeSpot()` 统一自由球摆放校验。各控制器不再各写一份。
+- **共用查询**：`BallMotion.FindAll()` / `FindCue()` / `AnyMoving()` 统一球数组、白球查找和“是否有球在动”的阈值；`MatchController.IsLegalTarget()` / `PlayerName()` 统一合法目标与玩家显示名；`CueController.IsFreeSpot()` 统一自由球摆放校验；`TableLayout.MaxBallX/MaxBallZ` 统一球心可到达的台面边界。各控制器不再各写一份。
 
 ### 脚本执行顺序
 
@@ -138,7 +139,7 @@ Assets/
 ├─ Scenes/
 │  └─ SampleScene.unity        空场景，内容运行时生成
 ├─ Scripts/
-│  ├─ TableBuilder.cs          入口：先建场景，再建球桌与 16 颗球
+│  ├─ TableBuilder.cs          入口：先建场景，再建球桌、台布与 16 颗球
 │  ├─ BallMotion.cs            单球运动、摩擦、库边/袋口；共用球查询
 │  ├─ BilliardPhysics.cs       球-球碰撞求解、扫掠接触法线
 │  ├─ BilliardAI.cs            人机对战 AI
@@ -161,7 +162,7 @@ Assets/
 │     ├─ NatureBuilder.cs      灌木、岸边礁石
 │     ├─ PierBuilder.cs        木码头
 │     ├─ MeshFactory.cs        程序化网格（圆盘/圆环/旋转体/圆筒）
-│     └─ ProcTexture.cs        程序化纹理（砖、地面、水面法线）
+│     └─ ProcTexture.cs        程序化纹理（砖、地面、水面法线、台布）
 ├─ Resources/
 │  ├─ Shaders/                 IslandTerrain / Sea / DuskSky / BilliardBall
 │  ├─ Font/MiSans-Bold.ttf     中文字体
@@ -179,6 +180,25 @@ Assets/
 除上述内容外，场景网格、纹理和 shader 均为项目内生成或编写。
 
 ## 更新日志
+
+### v1.1.1
+
+**新增**
+
+- `ProcTexture.Cloth()`：生成可无缝平铺的台布 albedo + normal 贴图；2/2 斜纹、沿经纬方向拉长的纤维、低频斑驳和细颗粒共同构成织纹，normal 由同一高度场差分而来。
+- 台面新增 `ClothBed` 布面网格：局部 y = +0.001m，4 顶点 / 2 三角形，UV 按米制生成，保留原 `Bed` Cube 作为台面侧面。
+- 库边网格补上按面朝向生成的米制 UV 与 `RecalculateTangents()`，和台面共用同一块台布材质。
+
+**调整**
+
+- 台面材质从纯色 `Standard` 改为带 albedo / normal 的 `Standard`：smoothness 0.16，`_BumpScale` 0.45，显式开启 `_NORMALMAP`；台布贴图和材质只生成一次。
+- 贴图尺寸 512，`ClothTile = 0.30m`，`normalStrength = 0.75`，albedo 平均色保持在原 `clothColor` 附近。
+- 库边与台面使用同一材质后不再单独着色；删除不再使用的 `cushionColor` 字段，台布颜色统一由 `clothColor` 驱动。
+- 整理重复实现：人类松手和 AI `AiShoot()` 共用 `CueController.ApplyShot()`；球心可到达边界统一到 `TableLayout.MaxBallX/MaxBallZ`。
+
+**修复**
+
+- 修复台面直接使用内置 Cube 的 0–1 UV 铺 2.54×1.27 贴图时明显拉伸的问题。
 
 ### v1.1.0
 

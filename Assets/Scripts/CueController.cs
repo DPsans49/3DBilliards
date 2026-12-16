@@ -206,12 +206,7 @@ public class CueController : MonoBehaviour
             }
             else // 松开了
             {
-                float speed = Mathf.Lerp(minSpeed, maxSpeed, _charge);
-                _cue.velocity = dir * speed;
-                Vector3 d3 = new Vector3(dir.x, 0f, dir.y);
-                float k = 5f * speed / (2f * TableLayout.BallRadius);
-                _cue.angularVelocity = Vector3.up * (-k * _hitOffset.x)
-                                     - Vector3.Cross(d3, Vector3.up) * (k * _hitOffset.y);
+                ApplyShot(dir, _hitOffset, _charge);
                 _charging = false;
                 _charge = 0f;
                 ShowStick(false);
@@ -530,21 +525,14 @@ public class CueController : MonoBehaviour
         _aiAiming = true;
     }
 
-    // AI 击球: 和人类松手时完全同一套公式, 不直接改球的位置/速度
+    // AI 击球: 和人类松手共用 ApplyShot(), AI 自己不碰球的位置/速度
     public void AiShoot()
     {
         if (!_aiControlled || !_aiAiming) return;
         if (_cue == null || _cue.isPotted || ballInHand) return;
         if (AnyBallMoving()) return;
 
-        Vector2 dir = AimDirection;
-        float speed = Mathf.Lerp(minSpeed, maxSpeed, _charge);
-        _cue.velocity = dir * speed;
-
-        Vector3 d3 = new Vector3(dir.x, 0f, dir.y);
-        float k = 5f * speed / (2f * TableLayout.BallRadius);
-        _cue.angularVelocity = Vector3.up * (-k * _hitOffset.x)
-                             - Vector3.Cross(d3, Vector3.up) * (k * _hitOffset.y);
+        ApplyShot(AimDirection, _hitOffset, _charge);
 
         _aiAiming = false;
         _charge = 0f;
@@ -555,14 +543,25 @@ public class CueController : MonoBehaviour
         if (_hud != null) _hud.ShowHitPanel(false);
     }
 
+    // 把方向、击球点、蓄力换算成白球的初速度和角速度; 人类松手和 AI 出杆共用这一份公式
+    void ApplyShot(Vector2 dir, Vector2 hitOffset, float charge)
+    {
+        float speed = Mathf.Lerp(minSpeed, maxSpeed, charge);
+        _cue.velocity = dir * speed;
+
+        Vector3 d3 = new Vector3(dir.x, 0f, dir.y);
+        float k = 5f * speed / (2f * TableLayout.BallRadius);
+        _cue.angularVelocity = Vector3.up * (-k * hitOffset.x)
+                             - Vector3.Cross(d3, Vector3.up) * (k * hitOffset.y);
+    }
+
     // AI 自由球: 直接把白球放到合法位置 (仍用 IsFreeSpot 校验, 不穿球不叠袋)
     public bool AiPlaceCueBall(Vector2 position)
     {
         if (_cue == null) return false;
 
-        float R = TableLayout.BallRadius;
-        float maxX = TableLayout.PlayLength * 0.5f - R;
-        float maxZ = TableLayout.PlayWidth * 0.5f - R;
+        float maxX = TableLayout.MaxBallX;
+        float maxZ = TableLayout.MaxBallZ;
 
         position.x = Mathf.Clamp(position.x, -maxX, maxX);
         position.y = Mathf.Clamp(position.y, -maxZ, maxZ);
@@ -676,9 +675,8 @@ public class CueController : MonoBehaviour
         }
 
         // 创上库边了
-        float R = TableLayout.BallRadius;
-        float maxX = TableLayout.PlayLength * 0.5f - R;
-        float maxZ = TableLayout.PlayWidth * 0.5f - R;
+        float maxX = TableLayout.MaxBallX;
+        float maxZ = TableLayout.MaxBallZ;
 
         float wallT = float.MaxValue;
         if (dir.x > 1e-6f) wallT = Mathf.Min(wallT, (maxX - origin.x) / dir.x);
@@ -786,9 +784,8 @@ public class CueController : MonoBehaviour
         // 尝试整个点
         if (!TryAimPoint(Mouse.current.position.ReadValue(), out point)) return;
 
-        float R = TableLayout.BallRadius;
-        float maxX = TableLayout.PlayLength * 0.5f - R;
-        float maxZ = TableLayout.PlayWidth * 0.5f - R;
+        float maxX = TableLayout.MaxBallX;
+        float maxZ = TableLayout.MaxBallZ;
 
         Vector2 p = new Vector2(Mathf.Clamp(point.x, -maxX, maxX),
                                 Mathf.Clamp(point.z, -maxZ, maxZ));
